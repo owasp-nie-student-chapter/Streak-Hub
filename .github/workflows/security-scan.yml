@@ -22,6 +22,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install YARA engine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yara
+          yara --version
+
       - name: Validate IOC database
         run: python3 security/update_iocs.py --verify-only
 
