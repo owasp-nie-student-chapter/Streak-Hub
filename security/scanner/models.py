@@ -79,6 +79,7 @@ class ScanResult:
     block_reason: str = ""
     yara_status: str = "skipped"
     ioc_version: str = "unknown"
+    duration_ms: float = 0.0
     errors: list[str] = field(default_factory=list)
 
     def counts_by_severity(self) -> dict[str, int]:
@@ -92,6 +93,7 @@ class ScanResult:
             "mode": self.mode,
             "ioc_version": self.ioc_version,
             "yara_status": self.yara_status,
+            "duration_ms": round(self.duration_ms, 2),
             "scanned_files": self.scanned_files,
             "skipped_files": self.skipped_files,
             "blocked": self.blocked,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,7 @@ def scan_targets(
     ioc_db: IOCDatabase,
     strict_medium: bool = False,
 ) -> ScanResult:
+    start_ts = time.perf_counter()
     use_yara = yara_available()
     yara_dir = security_dir / "yara"
     result = ScanResult(
@@ -100,6 +102,7 @@ def scan_targets(
             result.findings.extend(run_yara_on_target(target, yara_dir))
 
     evaluate_policy(result, policy, strict_medium=strict_medium)
+    result.duration_ms = (time.perf_counter() - start_ts) * 1000.0
     return result
 
 
