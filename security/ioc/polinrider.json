@@ -1,0 +1,83 @@
+{
+  "campaign": "PolinRider",
+  "aliases": ["Contagious Interview", "BeaverTail", "InvisibleFerret"],
+  "suspicious_filenames": [
+    "config.bat",
+    "temp_auto_push.bat",
+    "auto_push.bat",
+    "api.js.bak"
+  ],
+  "suspicious_gitignore_entries": [
+    "config.bat",
+    "temp_auto_push.bat",
+    ".vscode/tasks.json"
+  ],
+  "vscode_task_indicators": [
+    "\"runon\"\\s*:\\s*\"folderopen\"",
+    "\"task\\.allowautomatictasks\"\\s*:\\s*true",
+    "\"terminal\\.integrated\\.hideonstartup\"\\s*:\\s*\"always\""
+  ],
+  "js_loader_markers": [
+    "global\\s*\\[\\s*['\"]!['\"]\\s*\\]",
+    "global\\s*\\[\\s*['\"]_V['\"]\\s*\\]",
+    "\\b_\\$_[0-9a-f]{3,6}\\b",
+    "globalThis\\s*\\[\\s*['\"]_[a-zA-Z0-9]{1,3}['\"]\\s*\\]"
+  ],
+  "blockchain_dead_drop_indicators": [
+    "api\\.etherscan\\.io",
+    "api\\.bscscan\\.com",
+    "api\\.trongrid\\.io",
+    "fullnode\\.mainnet\\.aptoslabs\\.com",
+    "eth_call",
+    "eth_getTransactionByHash",
+    "tronscan\\.org"
+  ],
+  "git_history_tamper_markers": [
+    "git\\s+commit\\s+--amend\\s+.*--date",
+    "GIT_AUTHOR_DATE=.*GIT_COMMITTER_DATE=",
+    "git\\s+push\\s+(-f|--force)\\b.*(temp_auto_push|wmic|date\\s+/)"
+  ],
+  "disguised_asset_extensions": [
+    ".ttf",
+    ".otf",
+    ".woff",
+    ".woff2",
+    ".eot",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".ico",
+    ".llf"
+  ],
+  "suspicious_script_extensions": [
+    ".bat",
+    ".cmd",
+    ".ps1",
+    ".vbs",
+    ".vbe",
+    ".jsa",
+    ".scr",
+    ".pif",
+    ".hta"
+  ],
+  "font_dir_script_extensions": [
+    ".js",
+    ".cjs",
+    ".mjs",
+    ".ts",
+    ".sh",
+    ".bash",
+    ".bat",
+    ".cmd",
+    ".ps1",
+    ".vbs",
+    ".py",
+    ".rb",
+    ".php",
+    ".exe"
+  ],
+  "known_domains": [],
+  "known_ips": [],
+  "known_wallets": []
+}

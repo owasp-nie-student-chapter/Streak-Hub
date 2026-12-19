@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0.0",
+  "known_malicious_packages": [],
+  "popular_packages_for_typosquat_check": [
+    "react",
+    "react-dom",
+    "next",
+    "typescript",
+    "tailwindcss",
+    "eslint",
+    "prettier",
+    "axios",
+    "lodash",
+    "express",
+    "vite",
+    "webpack",
+    "postcss",
+    "zod",
+    "lucide-react",
+    "supabase",
+    "dotenv",
+    "chalk",
+    "commander",
+    "bcryptjs",
+    "jsonwebtoken"
+  ],
+  "suspicious_package_name_patterns": [
+    "^(req|axio|lodsh|exprss|recat|typscript)-",
+    "-stealer$",
+    "-grabber$",
+    "-token-logger$"
+  ]
+}

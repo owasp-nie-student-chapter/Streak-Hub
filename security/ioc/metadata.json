@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0.0",
+  "ioc_version": "2026.12.19-1",
+  "last_updated": "2026-12-19T00:00:00Z",
+  "mode": "offline-baseline",
+  "sources": [
+    {
+      "name": "OpenSourceMalware PolinRider Research",
+      "url": "https://github.com/OpenSourceMalware/PolinRider",
+      "blog": "https://opensourcemalware.com/blog/polinrider-is-a-b-testing-its-way-past-your-detections",
+      "type": "threat-research"
+    },
+    {
+      "name": "Streak-Hub Incident Forensics (commit 92a8dc7)",
+      "type": "internal-incident"
+    }
+  ],
+  "notes": "Baseline IOCs derived from public PolinRider research and internal incident 92a8dc7. Run security/update_iocs.py to refresh from validated sources when online."
+}

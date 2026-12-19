@@ -1,0 +1,49 @@
+name: Security Scan
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+
+permissions:
+  contents: read
+
+jobs:
+  security-scanner:
+    name: PolinRider, Malware & Secrets Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate IOC database
+        run: python3 security/update_iocs.py --verify-only
+
+      - name: Run automated security scanner tests
+        run: python3 -m unittest discover -s security/tests -v
+
+      - name: Run full repository security scan
+        run: |
+          mkdir -p security/reports
+          python3 scripts/security-check --repo --report-file security/reports/ci-scan-report.json
+
+      - name: Upload security scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-scan-report
+          path: security/reports/ci-scan-report.json
+
+      - name: Audit npm dependencies (if package.json exists)
+        run: |
+          if [ -f package.json ]; then
+            npm audit --audit-level=high
+          else
+            echo "No package.json present yet; skipping npm audit."
+          fi

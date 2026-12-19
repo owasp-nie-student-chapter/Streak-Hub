@@ -1,0 +1,6 @@
+# Streak-Hub SHA-256 Malware Hash Database
+# Format: <64-char-lowercase-sha256>  <severity>  <label>
+# Example:
+# 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  CRITICAL  PolinRider.Loader.Example
+#
+# Maintain via security/update_iocs.py using verified threat-intelligence feeds.
