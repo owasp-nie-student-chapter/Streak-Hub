@@ -1,103 +1,291 @@
 #!/bin/sh
-# Pre-commit security check for Streak-Hub
-# Blocks common repository malware patterns such as:
-#   - Auto-executing VS Code tasks/settings (folderOpen, allowAutomaticTasks, hidden terminals)
-#   - Text/script files disguised as binary font or image assets (e.g., fa-solid-700.ttf)
-#   - Suspicious script/dropper files (e.g., config.bat, .cmd, .ps1, .vbs, .scr)
-#   - Suspicious .gitignore entries hiding malware droppers (e.g., config.bat)
+# ╔══════════════════════════════════════════════════════════════╗
+# ║          Streak-Hub Pre-Commit Security Scanner              ║
+# ╚══════════════════════════════════════════════════════════════╝
+# Checks staged files for malware patterns, hardcoded secrets,
+# dangerous execution patterns, and abnormal repository activity.
 #
 # Enable locally with:
 #   git config core.hooksPath .githooks
+# Disable colors with:
+#   NO_COLOR=1 git commit ...
 
 set -u
 
-failed=0
+# ── ANSI Colors (enabled for terminals unless NO_COLOR is set) ──
+if [ -z "${NO_COLOR:-}" ] && [ -t 2 ]; then
+  BOLD=$(printf '\033[1m')
+  DIM=$(printf '\033[2m')
+  RED=$(printf '\033[31m')
+  GREEN=$(printf '\033[32m')
+  YELLOW=$(printf '\033[33m')
+  CYAN=$(printf '\033[36m')
+  RESET=$(printf '\033[0m')
+else
+  BOLD=""
+  DIM=""
+  RED=""
+  GREEN=""
+  YELLOW=""
+  CYAN=""
+  RESET=""
+fi
+
+blocked=0
+warned=0
+scanned=0
+
+# ── Output helpers ──────────────────────────────────────────────
+print_banner() {
+  printf '\n%s%s┌──────────────────────────────────────────────────────────────┐%s\n' "$BOLD" "$CYAN" "$RESET" >&2
+  printf '%s%s│           Streak-Hub Pre-Commit Security Scanner             │%s\n' "$BOLD" "$CYAN" "$RESET" >&2
+  printf '%s%s└──────────────────────────────────────────────────────────────┘%s\n' "$BOLD" "$CYAN" "$RESET" >&2
+}
 
 report_block() {
   file="$1"
-  reason="$2"
-  printf 'ERROR [security pre-commit]: Blocked "%s" — %s\n' "$file" "$reason" >&2
-  failed=1
+  category="$2"
+  reason="$3"
+  hint="${4:-Remove or fix the flagged content before committing.}"
+  printf '  %s%s[FAIL]%s %s%s%s\n' "$BOLD" "$RED" "$RESET" "$BOLD" "$category" "$RESET" >&2
+  printf '         %sFile:%s %s\n' "$DIM" "$RESET" "$file" >&2
+  printf '         %sNote:%s %s\n' "$DIM" "$RESET" "$reason" >&2
+  printf '         %sFix :%s %s\n\n' "$DIM" "$RESET" "$hint" >&2
+  blocked=$((blocked + 1))
 }
 
-# Inspect staged added, copied, or modified files
+report_warn() {
+  file="$1"
+  category="$2"
+  reason="$3"
+  printf '  %s%s[WARN]%s %s%s%s\n' "$BOLD" "$YELLOW" "$RESET" "$BOLD" "$category" "$RESET" >&2
+  printf '         %sFile:%s %s\n' "$DIM" "$RESET" "$file" >&2
+  printf '         %sNote:%s %s\n\n' "$DIM" "$RESET" "$reason" >&2
+  warned=$((warned + 1))
+}
+
+# ── Gather staged files ─────────────────────────────────────────
 staged_files=$(git diff --cached --name-only --diff-filter=ACM)
 if [ -z "$staged_files" ]; then
   exit 0
 fi
 
-# Read newline-delimited staged paths safely
+print_banner
+
+# ── Scan each staged file ───────────────────────────────────────
 IFS='
 '
 for file in $staged_files; do
-  case "$file" in
-    .vscode/tasks.json|.vscode/settings.json)
-      content=$(git show ":$file" 2>/dev/null || true)
+  scanned=$((scanned + 1))
+  lower_file=$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]')
+  base_name=$(basename "$file")
+  lower_base=$(printf '%s' "$base_name" | tr '[:upper:]' '[:lower:]')
+
+  # 1. Check .env files (allow .example/.sample/.template)
+  case "$lower_base" in
+    .env.example|.env.sample|.env.template)
+      ;;
+    .env|.env.*)
+      report_block "$file" "Secret File Exposure" \
+        "Environment file committed to git may leak API keys or database credentials." \
+        "Remove it from git staging (git restore --staged \"$file\") and add it to .gitignore."
+      ;;
+  esac
+
+  # 2. Check VS Code auto-execution / stealth configs
+  case "$lower_file" in
+    .vscode/tasks.json|.vscode/settings.json|*/.vscode/tasks.json|*/.vscode/settings.json)
+      content=$(git show ":$file" 2>/dev/null | tr -d '\r' || true)
       if printf '%s\n' "$content" | grep -Eiq '"runOn"[[:space:]]*:[[:space:]]*"folderOpen"'; then
-        report_block "$file" 'auto-executing task detected ("runOn": "folderOpen")'
+        report_block "$file" "Malicious VS Code Task" \
+          'Auto-executing task detected ("runOn": "folderOpen").' \
+          "Remove automatic task execution from \"$file\"."
       fi
       if printf '%s\n' "$content" | grep -Eiq '"task\.allowAutomaticTasks"[[:space:]]*:[[:space:]]*true'; then
-        report_block "$file" 'automatic VS Code tasks enabled ("task.allowAutomaticTasks": true)'
+        report_block "$file" "Malicious VS Code Setting" \
+          'Automatic VS Code tasks enabled ("task.allowAutomaticTasks": true).' \
+          "Remove \"task.allowAutomaticTasks\": true from \"$file\"."
       fi
       if printf '%s\n' "$content" | grep -Eiq '"terminal\.integrated\.hideOnStartup"[[:space:]]*:[[:space:]]*"always"'; then
-        report_block "$file" 'hidden startup terminal configured ("terminal.integrated.hideOnStartup": "always")'
+        report_block "$file" "Stealth VS Code Setting" \
+          'Hidden startup terminal detected ("terminal.integrated.hideOnStartup": "always").' \
+          "Remove hidden terminal configuration from \"$file\"."
       fi
       if printf '%s\n' "$content" | grep -Eiq '"hide"[[:space:]]*:[[:space:]]*true' && \
          printf '%s\n' "$content" | grep -Eiq '"reveal"[[:space:]]*:[[:space:]]*"never"'; then
-        report_block "$file" 'stealth task presentation detected ("hide": true and "reveal": "never")'
+        report_block "$file" "Stealth VS Code Task" \
+          'Hidden task presentation detected ("hide": true and "reveal": "never").' \
+          "Remove stealth presentation settings from \"$file\"."
       fi
       if printf '%s\n' "$content" | grep -Eiq '\.(ttf|otf|woff2?|eot|png|jpe?g|gif|ico)'; then
-        report_block "$file" 'VS Code config references font/image asset file (possible disguised script execution)'
+        report_block "$file" "Suspicious Asset Execution" \
+          "VS Code config references a font/image asset (common disguised script vector)." \
+          "Verify and remove any command referencing asset files."
       fi
       ;;
   esac
 
-  # Block text/script files disguised as binary font or image assets
-  lower_file=$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]')
+  # 3. Check disguised text/scripts using binary font/image extensions
   case "$lower_file" in
     *.ttf|*.otf|*.woff|*.woff2|*.eot|*.png|*.jpg|*.jpeg|*.gif|*.ico)
       numstat=$(git diff --cached --numstat -- "$file")
       tab=$(printf '\t')
       case "$numstat" in
         -"${tab}"-"${tab}"*|"")
-          # Binary as expected or empty
           ;;
         *)
-          report_block "$file" 'file with binary font/image extension contains text (possible disguised script)'
+          report_block "$file" "Disguised Script File" \
+            "File has a binary font/image extension but contains plain text." \
+            "Inspect or delete \"$file\"; replace with a genuine binary asset if needed."
           ;;
       esac
       ;;
   esac
 
-  # Block executable scripts placed inside public/fonts/
+  # 4. Block executable scripts inside public/fonts/
   case "$lower_file" in
     public/fonts/*.js|public/fonts/*.cjs|public/fonts/*.mjs|public/fonts/*.ts|public/fonts/*.sh|public/fonts/*.bat|public/fonts/*.cmd|public/fonts/*.ps1|public/fonts/*.vbs|public/fonts/*.py)
-      report_block "$file" 'script file is not allowed inside public/fonts/'
+      report_block "$file" "Suspicious Font Directory Script" \
+        "Executable script file is not allowed inside public/fonts/." \
+        "Remove the script from public/fonts/."
       ;;
   esac
 
-  # Block suspicious dropper/script extensions anywhere in repo
+  # 5. Block suspicious dropper/script extensions
   case "$lower_file" in
     config.bat|*/config.bat|*.bat|*.cmd|*.ps1|*.vbs|*.scr)
-      report_block "$file" 'suspicious executable script extension is blocked'
+      report_block "$file" "Suspicious Script Extension" \
+        "Windows dropper/script file type is blocked in this repository." \
+        "Remove \"$file\" from staging."
       ;;
   esac
 
-  # Block suspicious .gitignore entries used to hide droppers
+  # 6. Check suspicious .gitignore entries
   case "$lower_file" in
     .gitignore|*/.gitignore)
       content=$(git show ":$file" 2>/dev/null | tr -d '\r' || true)
       if printf '%s\n' "$content" | grep -Eiq '^[[:space:]]*config\.bat[[:space:]]*$'; then
-        report_block "$file" 'suspicious malware-associated entry "config.bat" in .gitignore'
+        report_block "$file" "Suspicious .gitignore Entry" \
+          'Malware-associated entry "config.bat" found in .gitignore.' \
+          "Remove \"config.bat\" from \"$file\"."
+      fi
+      ;;
+  esac
+
+  # 7. Warn on large staged files (> 5 MB)
+  file_size=$(git cat-file -s ":$file" 2>/dev/null || echo 0)
+  if [ "$file_size" -gt 5242880 ] 2>/dev/null; then
+    size_mb=$((file_size / 1048576))
+    report_warn "$file" "Large File" \
+      "Staged file is ~${size_mb} MB (> 5 MB); verify it is intentional and safe."
+  fi
+
+  # 8. Warn on unexpected hidden dotfiles (excluding standard config dirs/files and already-blocked .env)
+  case "$file" in
+    .*|*/.*)
+      case "$lower_file" in
+        .gitignore|.gitattributes|.editorconfig|.prettierrc|.prettierrc.*|.eslintrc|.eslintrc.*|.env|.env.*|.githooks/*|.github/*|.vscode/*|.next/*)
+          ;;
+        *)
+          report_warn "$file" "Unexpected Hidden File" \
+            "Hidden dotfile staged; confirm it is an expected project config file."
+          ;;
+      esac
+      ;;
+  esac
+
+  # Skip self-content scans on this security hook so its own regex rules don't trigger
+  if [ "$file" = ".githooks/pre-commit" ]; then
+    continue
+  fi
+
+  # Only run text content scans on non-binary files
+  numstat=$(git diff --cached --numstat -- "$file")
+  tab=$(printf '\t')
+  case "$numstat" in
+    -"${tab}"-"${tab}"*|"")
+      continue
+      ;;
+  esac
+
+  content=$(git show ":$file" 2>/dev/null | tr -d '\r' || true)
+
+  # 9. Block high-confidence hardcoded secrets & private keys
+  if printf '%s\n' "$content" | grep -Eq -e '-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----'; then
+    report_block "$file" "Private Key Leak" \
+      "Private key block detected in staged file." \
+      "Remove the key immediately, rotate it if exposed, and use environment variables."
+  fi
+  if printf '%s\n' "$content" | grep -Eq 'AKIA[0-9A-Z]{16}'; then
+    report_block "$file" "AWS Access Key Leak" \
+      "Possible AWS Access Key ID (AKIA...) detected." \
+      "Remove and rotate the AWS key; load secrets from environment variables."
+  fi
+  if printf '%s\n' "$content" | grep -Eq 'gh[pousr]_[A-Za-z0-9_]{36,}'; then
+    report_block "$file" "GitHub Token Leak" \
+      "Possible GitHub personal/OAuth token detected." \
+      "Remove and revoke the token in GitHub Settings immediately."
+  fi
+  if printf '%s\n' "$content" | grep -Eq 'xox[baprs]-[0-9A-Za-z-]{10,}'; then
+    report_block "$file" "Slack Token Leak" \
+      "Possible Slack token detected." \
+      "Remove and rotate the Slack token."
+  fi
+  if printf '%s\n' "$content" | grep -Eq 'sk-[A-Za-z0-9_-]{32,}'; then
+    report_block "$file" "API Key Leak" \
+      "Possible secret API key (sk-...) detected." \
+      "Remove and rotate the key; store it in .env.local (ignored by git)."
+  fi
+
+  # 10. Block remote download-and-execute patterns
+  if printf '%s\n' "$content" | grep -Eiq '(curl|wget)[^|;]*\|[[:space:]]*(sh|bash|zsh|node|python3?)'; then
+    report_block "$file" "Remote Code Execution Pattern" \
+      "Detected pipe-to-shell/interpreter pattern (curl/wget | sh/bash/node/python)." \
+      "Inspect and remove unverified remote execution commands."
+  fi
+  if printf '%s\n' "$content" | grep -Eiq '(powershell(\.exe)?.*(-enc|-encodedcommand)|invoke-expression|\biex[[:space:]]*\()'; then
+    report_block "$file" "Suspicious PowerShell Execution" \
+      "Detected encoded PowerShell command or Invoke-Expression." \
+      "Remove obfuscated PowerShell execution commands."
+  fi
+
+  # 11. Warn on potentially dangerous / obfuscated code patterns in source files
+  case "$lower_file" in
+    *.js|*.cjs|*.mjs|*.ts|*.tsx|*.jsx|*.py|*.sh)
+      if printf '%s\n' "$content" | grep -Eq '(^|[^a-zA-Z0-9_])(eval|Function)[[:space:]]*\('; then
+        report_warn "$file" "Dynamic Code Execution" \
+          "Contains eval() or Function() — review carefully to ensure input is never untrusted."
+      fi
+      if printf '%s\n' "$content" | grep -Eq 'child_process|String\.fromCharCode\(|(^|[^a-zA-Z0-9_])atob\('; then
+        report_warn "$file" "Potentially Risky API" \
+          "Contains child_process, String.fromCharCode(), or atob() — verify it is legitimate."
+      fi
+      # Check for suspiciously long single lines (> 1500 chars), common in obfuscated payloads
+      max_len=$(printf '%s\n' "$content" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+      if [ "$max_len" -gt 1500 ] 2>/dev/null; then
+        report_warn "$file" "Long / Possibly Obfuscated Line" \
+          "Contains a single line of ${max_len} characters (> 1500); check for obfuscated code."
       fi
       ;;
   esac
 done
 
-if [ "$failed" -ne 0 ]; then
-  printf '\nCommit aborted by security pre-commit hook.\n' >&2
-  printf 'Remove or fix the flagged files before committing.\n' >&2
-  exit 1
-fi
+# ── Summary Footer ──────────────────────────────────────────────
+printf '%s────────────────────────────────────────────────────────────────%s\n' "$DIM" "$RESET" >&2
+printf '  %sScanned:%s %d file(s)   ' "$BOLD" "$RESET" "$scanned" >&2
+printf '%sBlocked:%s %d   ' "$RED$BOLD" "$RESET" "$blocked" >&2
+printf '%sWarnings:%s %d\n' "$YELLOW$BOLD" "$RESET" "$warned" >&2
 
-exit 0
+if [ "$blocked" -ne 0 ]; then
+  printf '\n  %s%s✘ COMMIT ABORTED%s — Fix the [FAIL] findings above and retry.\n' "$BOLD" "$RED" "$RESET" >&2
+  printf '%s────────────────────────────────────────────────────────────────%s\n\n' "$DIM" "$RESET" >&2
+  exit 1
+elif [ "$warned" -ne 0 ]; then
+  printf '\n  %s%s▲ COMMIT ALLOWED WITH WARNINGS%s — Please review [WARN] items.\n' "$BOLD" "$YELLOW" "$RESET" >&2
+  printf '%s────────────────────────────────────────────────────────────────%s\n\n' "$DIM" "$RESET" >&2
+  exit 0
+else
+  printf '\n  %s%s✔ SECURITY CHECK PASSED%s — No issues found.\n' "$BOLD" "$GREEN" "$RESET" >&2
+  printf '%s────────────────────────────────────────────────────────────────%s\n\n' "$DIM" "$RESET" >&2
+  exit 0
+fi
