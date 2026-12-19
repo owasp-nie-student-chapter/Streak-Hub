@@ -1,0 +1,103 @@
+#!/bin/sh
+# Pre-commit security check for Streak-Hub
+# Blocks common repository malware patterns such as:
+#   - Auto-executing VS Code tasks/settings (folderOpen, allowAutomaticTasks, hidden terminals)
+#   - Text/script files disguised as binary font or image assets (e.g., fa-solid-700.ttf)
+#   - Suspicious script/dropper files (e.g., config.bat, .cmd, .ps1, .vbs, .scr)
+#   - Suspicious .gitignore entries hiding malware droppers (e.g., config.bat)
+#
+# Enable locally with:
+#   git config core.hooksPath .githooks
+
+set -u
+
+failed=0
+
+report_block() {
+  file="$1"
+  reason="$2"
+  printf 'ERROR [security pre-commit]: Blocked "%s" — %s\n' "$file" "$reason" >&2
+  failed=1
+}
+
+# Inspect staged added, copied, or modified files
+staged_files=$(git diff --cached --name-only --diff-filter=ACM)
+if [ -z "$staged_files" ]; then
+  exit 0
+fi
+
+# Read newline-delimited staged paths safely
+IFS='
+'
+for file in $staged_files; do
+  case "$file" in
+    .vscode/tasks.json|.vscode/settings.json)
+      content=$(git show ":$file" 2>/dev/null || true)
+      if printf '%s\n' "$content" | grep -Eiq '"runOn"[[:space:]]*:[[:space:]]*"folderOpen"'; then
+        report_block "$file" 'auto-executing task detected ("runOn": "folderOpen")'
+      fi
+      if printf '%s\n' "$content" | grep -Eiq '"task\.allowAutomaticTasks"[[:space:]]*:[[:space:]]*true'; then
+        report_block "$file" 'automatic VS Code tasks enabled ("task.allowAutomaticTasks": true)'
+      fi
+      if printf '%s\n' "$content" | grep -Eiq '"terminal\.integrated\.hideOnStartup"[[:space:]]*:[[:space:]]*"always"'; then
+        report_block "$file" 'hidden startup terminal configured ("terminal.integrated.hideOnStartup": "always")'
+      fi
+      if printf '%s\n' "$content" | grep -Eiq '"hide"[[:space:]]*:[[:space:]]*true' && \
+         printf '%s\n' "$content" | grep -Eiq '"reveal"[[:space:]]*:[[:space:]]*"never"'; then
+        report_block "$file" 'stealth task presentation detected ("hide": true and "reveal": "never")'
+      fi
+      if printf '%s\n' "$content" | grep -Eiq '\.(ttf|otf|woff2?|eot|png|jpe?g|gif|ico)'; then
+        report_block "$file" 'VS Code config references font/image asset file (possible disguised script execution)'
+      fi
+      ;;
+  esac
+
+  # Block text/script files disguised as binary font or image assets
+  lower_file=$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]')
+  case "$lower_file" in
+    *.ttf|*.otf|*.woff|*.woff2|*.eot|*.png|*.jpg|*.jpeg|*.gif|*.ico)
+      numstat=$(git diff --cached --numstat -- "$file")
+      tab=$(printf '\t')
+      case "$numstat" in
+        -"${tab}"-"${tab}"*|"")
+          # Binary as expected or empty
+          ;;
+        *)
+          report_block "$file" 'file with binary font/image extension contains text (possible disguised script)'
+          ;;
+      esac
+      ;;
+  esac
+
+  # Block executable scripts placed inside public/fonts/
+  case "$lower_file" in
+    public/fonts/*.js|public/fonts/*.cjs|public/fonts/*.mjs|public/fonts/*.ts|public/fonts/*.sh|public/fonts/*.bat|public/fonts/*.cmd|public/fonts/*.ps1|public/fonts/*.vbs|public/fonts/*.py)
+      report_block "$file" 'script file is not allowed inside public/fonts/'
+      ;;
+  esac
+
+  # Block suspicious dropper/script extensions anywhere in repo
+  case "$lower_file" in
+    config.bat|*/config.bat|*.bat|*.cmd|*.ps1|*.vbs|*.scr)
+      report_block "$file" 'suspicious executable script extension is blocked'
+      ;;
+  esac
+
+  # Block suspicious .gitignore entries used to hide droppers
+  case "$lower_file" in
+    .gitignore|*/.gitignore)
+      content=$(git show ":$file" 2>/dev/null | tr -d '\r' || true)
+      if printf '%s\n' "$content" | grep -Eiq '^[[:space:]]*config\.bat[[:space:]]*$'; then
+        report_block "$file" 'suspicious malware-associated entry "config.bat" in .gitignore'
+      fi
+      ;;
+  esac
+done
+
+if [ "$failed" -ne 0 ]; then
+  printf '\nCommit aborted by security pre-commit hook.\n' >&2
+  printf 'Remove or fix the flagged files before committing.\n' >&2
+  exit 1
+fi
+
+exit 0
